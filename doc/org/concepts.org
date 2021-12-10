@@ -144,6 +144,7 @@ $txt
 The above automaton would accept the [[#word][ω-word we used previously as an
 example]].
 
+
 As a more concrete example, here is a (complete) Büchi automaton for
 the [[#ltl][LTL formula]] =G(door_open -> light_on)= that specifies that
 =light_on= should be true whenever =door_open= is true.
@@ -1137,6 +1138,7 @@ Here is a list of named properties currently used inside Spot:
 | ~strategy~          | ~std::vector<unsigned>~                   | vector representing the memoryless strategy of the players in a parity game. The value corrsponds to the edge number of the transition to take.       |
 | ~synthesis-outputs~ | ~bdd~                                     | conjunction of controllable atomic propositions (used by ~print_aiger()~ to determine which propositions should be encoded as outputs of the circuit) |
 | ~upper-cond~        | ~std::vector<bdd>~                        | vector representing the upper bound of the label of each edge (the actual label should be interpreted as lower-bound)                                 |
+| ~weights~           | ~std::vector<int>~                        | vector of integer weights (indexed by edges)                                                                                                          |
 
 Objects referenced via named properties are automatically destroyed
 when the automaton is destroyed, but this can be altered by passing a
