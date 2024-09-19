@@ -278,11 +278,11 @@ namespace spot
           bdd dest_bdd = bdd_restrict(exp_, letter);
           formula dest = bdd_to_sere(dest_bdd);
 
-          #ifndef NDEBUG
-          // make sure it didn't exist before
-          auto it = std::find(res.begin(), res.end(), {letter, dest});
-          SPOT_ASSERT(it == res.end());
-          #endif
+          // #ifndef NDEBUG
+          // // make sure it didn't exist before
+          // auto it = std::find(res.begin(), res.end(), {letter, dest});
+          // SPOT_ASSERT(it == res.end());
+          // #endif
 
           res.push_back({letter, dest});
         }
@@ -338,7 +338,7 @@ namespace spot
 
       expansion_t res;
 
-      for (const auto [prefix, suffix] : unique_map)
+      for (const auto& [prefix, suffix] : unique_map)
       {
         if (!suffix.is(op::OrRat))
         {
@@ -435,17 +435,22 @@ namespace spot
         }
 
         exp.clear();
-        for (const auto [suffix, prefix] : unique_map)
+        for (const auto& [suffix, prefix] : unique_map)
         {
           exp.push_back({prefix, suffix});
         }
       }
 
-      if (opts & exp_opts::expand_opt::UniquePrefix)
+      if (opts & exp_opts::expand_opt::UniquePrefix
+          || opts & exp_opts::expand_opt::UniquePrefixSeenOpt
+          || opts & exp_opts::expand_opt::UniquePrefixSeenCountOpt)
       {
-        exp = unique_prefix(exp);
-        //exp = unique_prefix_seen(exp, seen);
-        //exp = unique_prefix_count(exp, seen);
+        if (opts & exp_opts::expand_opt::UniquePrefixSeenOpt)
+          exp = unique_prefix_seen(exp, seen);
+        else if (opts & exp_opts::expand_opt::UniquePrefixSeenCountOpt)
+          exp = unique_prefix_count(exp, seen);
+        else
+          exp = unique_prefix(exp);
       }
 
       if (opts & exp_opts::expand_opt::UniqueSuffixPost)
@@ -462,7 +467,7 @@ namespace spot
         }
 
         exp.clear();
-        for (const auto [suffix, prefix] : unique_map)
+        for (const auto& [suffix, prefix] : unique_map)
         {
           exp.push_back({prefix, suffix});
         }
@@ -817,7 +822,7 @@ namespace spot
   struct signature_hash
   {
     std::size_t
-    operator() (const std::pair<bool, expansion_t>& sig) const
+    operator() (const std::pair<bool, expansion_t>& sig) const noexcept
     {
       size_t hash = std::hash<bool>()(sig.first);
 

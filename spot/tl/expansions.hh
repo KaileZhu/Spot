@@ -47,6 +47,8 @@ namespace spot
       Determinize = 256,
       UniquePrefixSeenOpt = 512,
       UniqueSuffixPost = 1024,
+      UniquePrefixSeenCountOpt = 2048,
+      TransitionBased = 4096,
     };
   };
 
