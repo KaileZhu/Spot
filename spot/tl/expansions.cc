@@ -18,9 +18,11 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "config.h"
+#include <algorithm>
 #include <spot/misc/minato.hh>
 #include <spot/priv/robin_hood.hh>
 #include <spot/tl/expansions.hh>
+#include <spot/tl/formula.hh>
 #include <spot/twa/bdddict.hh>
 #include <spot/twa/formula2bdd.hh>
 #include <spot/twaalgos/remprop.hh>
@@ -494,6 +496,22 @@ namespace spot
               dests.clear();
             }
           exp = exp_new;
+        }
+
+      // sort and remove duplicates from expansion to canonicalize it for
+      // eventual signature use
+      if (exp.size() >= 2)
+        {
+          std::sort(exp.begin(), exp.end(),
+                    [](const auto& lhs, const auto& rhs) {
+                         bdd_less_than_stable blt;
+                         // first sort by label, then by suffix
+                         if (blt(lhs.first, rhs.first))
+                           return true;
+                         formula_ptr_less_than_bool_first flt;
+                         return flt(lhs.second, rhs.second);
+                   });
+          exp.erase(std::unique(exp.begin(), exp.end()), exp.end());
         }
     }
   }
