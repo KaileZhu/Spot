@@ -503,13 +503,9 @@ namespace spot
         {
           std::sort(exp.begin(), exp.end(),
                     [](const auto& lhs, const auto& rhs) {
-                         bdd_less_than_stable blt;
-                         // first sort by label, then by suffix
-                         if (blt(lhs.first, rhs.first))
-                           return true;
-                         formula_ptr_less_than_bool_first flt;
-                         return flt(lhs.second, rhs.second);
-                   });
+                         return std::make_pair(lhs.first.id(), lhs.second.id())
+                           < std::make_pair(rhs.first.id(), rhs.second.id());
+                    });
           exp.erase(std::unique(exp.begin(), exp.end()), exp.end());
         }
     }
