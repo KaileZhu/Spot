@@ -19,9 +19,12 @@
 #include "config.h"
 #include <spot/misc/bddlt.hh>
 #include <spot/misc/minato.hh>
+#include <spot/tl/derive.hh>
 #include <spot/tl/print.hh>
 #include <spot/tl/apcollect.hh>
 #include <spot/tl/mark.hh>
+#include <spot/tl/nenoform.hh>
+#include <spot/tl/expansions.hh>
 #include <cassert>
 #include <memory>
 #include <utility>
@@ -99,15 +102,14 @@ namespace spot
     class ratexp_to_dfa final
     {
       typedef twa_graph::namer<formula> namer;
+      // Use robin_hood::pair because std::pair is not no-throw constructible
+      typedef robin_hood::pair<twa_graph_ptr, const namer*> labelled_aut;
     public:
-      ratexp_to_dfa(translate_dict& dict);
+      ratexp_to_dfa(translate_dict& dict, bool disable_scc_trimming = false);
 
       std::vector<std::pair<bdd, formula>> succ(formula f);
       ~ratexp_to_dfa();
 
-    protected:
-      // Use robin_hood::pair because std::pair is not no-throw constructible
-      typedef robin_hood::pair<twa_graph_ptr, const namer*> labelled_aut;
       labelled_aut translate(formula f);
 
     private:
@@ -115,6 +117,7 @@ namespace spot
       typedef robin_hood::unordered_node_map<formula, labelled_aut> f2a_t;
       std::vector<labelled_aut> automata_;
       f2a_t f2a_;
+      bool disable_scc_trimming_;
     };
 
     // Helper dictionary.  We represent formulae using BDDs to
@@ -221,6 +224,7 @@ namespace spot
       int
       register_proposition(formula f)
       {
+        // TODO: call this in expansions
         int num = dict->register_proposition(f, this);
         var_set &= bdd_ithvar(num);
         return num;
@@ -747,55 +751,7 @@ namespace spot
             SPOT_UNREACHABLE();
           case op::AndNLM:
             {
-              unsigned s = f.size();
-              vec final;
-              vec non_final;
-
-              for (auto g: f)
-                if (g.accepts_eword())
-                  final.emplace_back(g);
-                else
-                  non_final.emplace_back(g);
-
-              if (non_final.empty())
-                // (a* & b*);c = (a*|b*);c
-                return recurse_and_concat(formula::OrRat(std::move(final)));
-              if (!final.empty())
-                {
-                  // let F_i be final formulae
-                  //     N_i be non final formula
-                  // (F_1 & ... & F_n & N_1 & ... & N_m)
-                  // =   (F_1 | ... | F_n);[*] && (N_1 & ... & N_m)
-                  //   | (F_1 | ... | F_n) && (N_1 & ... & N_m);[*]
-                  formula f = formula::OrRat(std::move(final));
-                  formula n = formula::AndNLM(std::move(non_final));
-                  formula t = formula::one_star();
-                  formula ft = formula::Concat({f, t});
-                  formula nt = formula::Concat({n, t});
-                  formula ftn = formula::AndRat({ft, n});
-                  formula fnt = formula::AndRat({f, nt});
-                  return recurse_and_concat(formula::OrRat({ftn, fnt}));
-                }
-              // No final formula.
-              // Translate N_1 & N_2 & ... & N_n into
-              //   N_1 && (N_2;[*]) && ... && (N_n;[*])
-              // | (N_1;[*]) && N_2 && ... && (N_n;[*])
-              // | (N_1;[*]) && (N_2;[*]) && ... && N_n
-              formula star = formula::one_star();
-              vec disj;
-              for (unsigned n = 0; n < s; ++n)
-                {
-                  vec conj;
-                  for (unsigned m = 0; m < s; ++m)
-                    {
-                      formula g = f[m];
-                      if (n != m)
-                        g = formula::Concat({g, star});
-                      conj.emplace_back(g);
-                    }
-                  disj.emplace_back(formula::AndRat(std::move(conj)));
-                }
-              return recurse_and_concat(formula::OrRat(std::move(disj)));
+              return recurse_and_concat(rewrite_and_nlm(f));
             }
           case op::AndRat:
             {
@@ -932,8 +888,22 @@ namespace spot
       bdd res;
       if (!f.is_boolean())
         {
-          ratexp_trad_visitor v(dict, to_concat);
-          res = v.visit(f);
+          if (sere_translation_options() == 0)
+            {
+              ratexp_trad_visitor v(dict, to_concat);
+              res = v.visit(f);
+            }
+          else // version expansion
+            {
+              res = bddfalse;
+              for (auto [label, succ]: expansion(f, dict.dict, &dict, exp_opts::expand_opt::None, nullptr))
+                {
+                  if (to_concat)
+                    succ = formula::Concat({succ, to_concat});
+                  int x = dict.register_next_variable(succ);
+                  res |= label & bdd_ithvar(x);
+                }
+            }
         }
       else
         {
@@ -948,8 +918,9 @@ namespace spot
     }
 
 
-    ratexp_to_dfa::ratexp_to_dfa(translate_dict& dict)
+    ratexp_to_dfa::ratexp_to_dfa(translate_dict& dict, bool disable_scc_trimming)
       : dict_(dict)
+      , disable_scc_trimming_(disable_scc_trimming)
     {
     }
 
@@ -1000,6 +971,12 @@ namespace spot
                 }
               namer->new_edge(now, dest, label);
             }
+        }
+
+      if (disable_scc_trimming_)
+        {
+          automata_.emplace_back(a, namer);
+          return labelled_aut(a, namer);
         }
 
       // The following code trims the automaton in a crude way by
@@ -2226,4 +2203,99 @@ namespace spot
     return a;
   }
 
+  twa_graph_ptr
+  sere_to_tgba(formula f, const bdd_dict_ptr& dict, bool disable_scc_trimming)
+  {
+    // make sure we use bdd translation in this case
+    auto old_opt = sere_translation_options();
+    sere_translation_options("bdd");
+
+    f = negative_normal_form(f);
+
+    tl_simplifier* s = new tl_simplifier(dict);
+    twa_graph_ptr a = make_twa_graph(dict);
+
+    translate_dict d(a, s, false, false, false);
+    ratexp_to_dfa sere2dfa(d, disable_scc_trimming);
+
+    auto [dfa, namer] = sere2dfa.translate(f);
+
+    // language was empty, build an automaton with one non accepting state
+    if (dfa == nullptr)
+      {
+        auto res = make_twa_graph(dict);
+        res->set_init_state(res->new_state());
+        res->prop_universal(true);
+        res->prop_complete(false);
+        res->prop_stutter_invariant(true);
+        res->prop_terminal(true);
+        res->prop_state_acc(true);
+        return res;
+      }
+
+    auto res = make_twa_graph(dfa, {false, false, true, false, false, false});
+
+    // HACK: translate_dict registers the atomic propositions in the "final"
+    // automaton that would be produced by a full translation, not in the
+    // intermediate automaton we're interested in. We can copy them from the
+    // resulting automaton.
+    res->copy_ap_of(a);
+
+    res->prop_state_acc(true);
+    const auto acc_mark = res->set_buchi();
+
+    size_t sn = namer->state_to_name.size();
+    auto names = new std::vector<std::string>(sn);
+    for (size_t i = 0; i < sn; ++i)
+      {
+        formula g = namer->state_to_name[i];
+        (*names)[i] = str_psl(g);
+        if (g.accepts_eword())
+          {
+            if (res->get_graph().state_storage(i).succ == 0)
+              res->new_edge(i, i, bddfalse, acc_mark);
+            else
+              {
+                for (auto& e : res->out(i))
+                  e.acc = acc_mark;
+              }
+          }
+      }
+
+    res->set_named_prop("state-names", names);
+
+    // restore previous option
+    if (old_opt != 0)
+      sere_translation_options("expansion");
+
+    return res;
+  }
+
+  int sere_translation_options(const char* version)
+  {
+    static int pref = -1;
+    const char *env = nullptr;
+    if (!version && pref < 0)
+      version = env = getenv("SPOT_SERE_TRANSLATE_OPT");
+    if (version)
+      {
+        if (!strcasecmp(version, "bdd"))
+          pref = 0;
+        else if (!strcasecmp(version, "expansion"))
+          pref = 1;
+        else
+          {
+            const char* err = ("sere_translation_options(): argument"
+                              " should be one of {bdd,expansion}");
+            if (env)
+              err = "SPOT_SERE_TRANSLATE_OPT should be one of {bdd,expansion}";
+            throw std::runtime_error(err);
+          }
+      }
+    else if (pref < 0)
+      {
+        pref = 0;
+      }
+    return pref;
+  }
 }

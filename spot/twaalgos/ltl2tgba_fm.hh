@@ -89,4 +89,9 @@ namespace spot
                  bool unambiguous = false,
                  const output_aborter* aborter = nullptr,
                  bool label_with_ltl = false);
+
+  SPOT_API twa_graph_ptr
+  sere_to_tgba(formula f, const bdd_dict_ptr& dict, bool disable_scc_trimming = false);
+
+  SPOT_API int sere_translation_options(const char* version = nullptr);
 }

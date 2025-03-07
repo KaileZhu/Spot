@@ -49,10 +49,12 @@ namespace spot
     std::map<unsigned, int> state_to_var;
     std::map<int, unsigned> var_to_state;
     bdd vars_;
+    unsigned acc_sink_;
   public:
-    outedge_combiner(const twa_graph_ptr& aut);
+    outedge_combiner(const twa_graph_ptr& aut, unsigned sink = -1u);
     ~outedge_combiner();
-    bdd operator()(unsigned st);
+    bdd operator()(unsigned st, const std::vector<unsigned>& dst_filter = std::vector<unsigned>(),
+                   bool remove_original_edges = false);
     void new_dests(unsigned st, bdd out) const;
   };
 

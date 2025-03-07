@@ -86,7 +86,10 @@
 
 #include <spot/tl/apcollect.hh>
 #include <spot/tl/contain.hh>
+#include <spot/tl/derive.hh>
 #include <spot/tl/dot.hh>
+#include <spot/tl/expansions.hh>
+#include <spot/tl/expansions2.hh>
 #include <spot/tl/nenoform.hh>
 #include <spot/tl/print.hh>
 #include <spot/tl/simplify.hh>
@@ -162,6 +165,7 @@
 #include <spot/twaalgos/stutter.hh>
 #include <spot/twaalgos/synthesis.hh>
 #include <spot/twaalgos/translate.hh>
+#include <spot/twaalgos/translate_aa.hh>
 #include <spot/twaalgos/toweak.hh>
 #include <spot/twaalgos/hoa.hh>
 #include <spot/twaalgos/dtwasat.hh>
@@ -544,6 +548,8 @@ namespace std {
   %template(vectorofvectorofformulas) vector<vector<spot::formula>>;
   %template(setunsigned) set<unsigned>;
   %template(relabeling_map) map<spot::formula, spot::formula>;
+  %template(pair_formula) pair<spot::formula, spot::formula>;
+  %template(vector_pair_formula) vector<pair<spot::formula, spot::formula>>;
 }
 
 %include <spot/tl/environment.hh>
@@ -631,6 +637,9 @@ namespace std {
 
 %include <spot/tl/apcollect.hh>
 %include <spot/tl/contain.hh>
+%include <spot/tl/derive.hh>
+%include <spot/tl/expansions.hh>
+%include <spot/tl/expansions2.hh>
 %include <spot/tl/dot.hh>
 %include <spot/tl/nenoform.hh>
 %include <spot/tl/sonf.hh>
@@ -788,6 +797,7 @@ def state_is_accepting(self, src) -> "bool":
 %include <spot/twaalgos/stutter.hh>
 %include <spot/twaalgos/synthesis.hh>
 %include <spot/twaalgos/translate.hh>
+%include <spot/twaalgos/translate_aa.hh>
 %include <spot/twaalgos/toweak.hh>
 %include <spot/twaalgos/hoa.hh>
 %include <spot/twaalgos/dtwasat.hh>

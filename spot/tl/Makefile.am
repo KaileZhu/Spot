@@ -28,9 +28,11 @@ tl_HEADERS =					\
   declenv.hh					\
   defaultenv.hh					\
   delta2.hh					\
+  derive.hh					\
   dot.hh					\
   environment.hh				\
   exclusive.hh					\
+  expansions2.hh					\
   formula.hh					\
   hierarchy.hh					\
   length.hh					\
@@ -54,8 +56,11 @@ libtl_la_SOURCES =				\
   declenv.cc					\
   defaultenv.cc					\
   delta2.cc					\
+  derive.cc					\
   dot.cc					\
   exclusive.cc					\
+  expansions.cc					\
+  expansions2.cc					\
   formula.cc					\
   hierarchy.cc					\
   length.cc					\
