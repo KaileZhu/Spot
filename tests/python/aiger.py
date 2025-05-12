@@ -3432,7 +3432,8 @@ else:
 try:
     spot.aiger_circuit("""aag 2 2 0 2 0\n""")
 except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:2: expecting input number 2")
+    tc.assertEqual(str(e), "\n<string>:2: Found empty line or "
+                           "EOF while reading inputs")
 else:
     report_missing_exception()
 
@@ -3459,7 +3460,8 @@ try:
 2
 """)
 except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:3: expecting input number 4")
+    tc.assertEqual(str(e), "\n<string>:3: Found empty line or "
+                           "EOF while reading inputs")
 else:
     report_missing_exception()
 
@@ -3492,7 +3494,8 @@ try:
 6 1
 """)
 except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:5: expecting latch number 8")
+    tc.assertEqual(str(e), "\n<string>:5: Found empty line or "
+                           "EOF while reading latches")
 else:
     report_missing_exception()
 
@@ -3504,20 +3507,8 @@ try:
 8 7
 """)
 except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:6: expecting an output")
-else:
-    report_missing_exception()
-
-try:
-    spot.aiger_circuit("""aag 5 2 2 1 0
-2
-4
-6 1
-8 7
-9 9 9
-""")
-except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:6: invalid format for an output")
+    tc.assertEqual(str(e), "\n<string>:6: Found empty line or "
+                           "EOF while reading outputs")
 else:
     report_missing_exception()
 
@@ -3543,7 +3534,8 @@ try:
 9
 """)
 except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:7: expecting AND gate number 10")
+    tc.assertEqual(str(e), "\n<string>:7: Found empty line or "
+                           "EOF while reading AND-gates")
 else:
     report_missing_exception()
 
@@ -3585,7 +3577,8 @@ try:
 10 3 8
 """)
 except SyntaxError as e:
-    tc.assertEqual(str(e), "\n<string>:8: expecting AND gate number 12")
+    tc.assertEqual(str(e), "\n<string>:8: Found empty line or "
+                           "EOF while reading AND-gates")
 else:
     report_missing_exception()
 
@@ -3844,7 +3837,8 @@ this is not a bug
 """)
 except SyntaxError as e:
     tc.assertEqual(str(e), \
-        "\n<string>:14-16: either all or none of the outputs should be named")
+        "\n<string>:14-16: either all or none of "
+        "the outputs should be named")
 else:
     report_missing_exception()
 
@@ -3869,3 +3863,130 @@ c
 this is not a bug
 """).to_str()
 tc.assertEqual(x, spot.aiger_circuit(x).to_str())
+
+try:
+    spot.aiger_circuit("""aag 7 2 2 1 2
+2
+4
+6 1
+8 7
+9
+10 3 8
+14 2 5
+""")
+except SyntaxError as e:
+    tc.assertEqual(str(e), "\n<string>:8: expecting AND gate number 12")
+else:
+    report_missing_exception()
+
+# This should simply succeed
+spot.aiger_circuit("""aag 7 2 2 1 2
+2
+4
+6 1 0
+8 13 1
+9
+10 3 8
+12 11 5
+""")
+
+try:
+    spot.aiger_circuit("""aag 7 2 2 1 0
+2
+4
+6 1 0
+8 7 3
+9
+""")
+except SyntaxError as e:
+    tc.assertEqual(str(e), "\n<string>:5: latch init "
+                           "must be either false (0) or true (1)")
+else:
+    report_missing_exception()
+
+try:
+    spot.aiger_circuit("""aag 7 2 2 1 2
+2
+4
+6 10 0
+8 13 1
+11
+10 13 6
+12 11 8
+""")
+except RuntimeError as e:
+    tc.assertEqual(str(e), "aig constructions: The gate 0 with "
+                           "variable 10 is part of a cyclic definition.")
+else:
+    report_missing_exception()
+
+# Check initial value utilisation
+c = spot.aiger_circuit("""aag 4 0 1 1 0
+2 3
+2
+""")
+c0 = spot.aiger_circuit("""aag 4 0 1 1 0
+2 3 0
+2
+""")
+c1 = spot.aiger_circuit("""aag 4 0 1 1 0
+2 3 1
+2
+""")
+c.circ_init()
+c0.circ_init()
+c1.circ_init()
+s0 = (False, True, False, True)
+s1 = (False, True, True, False)
+for i in range(10):
+    tc.assertEqual(c.circ_state(), c0.circ_state(),
+                   "Diff 0 init and default init")
+    tc.assertEqual(c0.circ_state(), s0 if i%2 == 0 else s1 ,
+                   "Failed for 0 init")
+    tc.assertEqual(c1.circ_state(), s0 if i%2 == 1 else s1 ,
+                   "Failed for 1 init")
+    c.circ_step([])
+    c0.circ_step([])
+    c1.circ_step([])
+tc.assertEqual(c0.as_automaton().to_str("hoa"), """HOA: v1
+States: 2
+Start: 0
+AP: 1 "o0"
+acc-name: all
+Acceptance: 0 t
+properties: trans-labels explicit-labels state-acc deterministic
+controllable-AP: 0
+--BODY--
+State: 0
+[!0] 1
+State: 1
+[0] 0
+--END--""", "Problem with conversion to twa_graph")
+
+tc.assertEqual(c1.as_automaton().to_str("hoa"), """HOA: v1
+States: 2
+Start: 1
+AP: 1 "o0"
+acc-name: all
+Acceptance: 0 t
+properties: trans-labels explicit-labels state-acc deterministic
+controllable-AP: 0
+--BODY--
+State: 0
+[!0] 1
+State: 1
+[0] 0
+--END--""", "Problem with conversion to twa_graph")
+
+try:
+    c = spot.aiger_circuit("""aag 10 1 1 1 2
+2
+4 5 0
+5
+6 2 4
+8 6 1
+""")
+except RuntimeError as e:
+    tc.assertEqual(str(e), "No bijection between gates and boolean formula.")
+else:
+    report_missing_exception()

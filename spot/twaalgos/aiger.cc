@@ -73,6 +73,7 @@ namespace
 
   std::tuple<std::vector<std::string>, std::vector<std::string>,
              std::vector<unsigned>,
+             std::vector<bool>,
              std::vector<unsigned>,
              std::vector<std::pair<unsigned, unsigned>>
              >
@@ -94,11 +95,18 @@ namespace
       };
 
     //results
-    std::vector<std::string> input_names;
-    std::vector<std::string> output_names;
-    std::vector<unsigned> latches;
-    std::vector<unsigned> outputs;
-    std::vector<std::pair<unsigned, unsigned>> gates;
+    std::tuple<std::vector<std::string>, std::vector<std::string>,
+             std::vector<unsigned>,
+             std::vector<bool>,
+             std::vector<unsigned>,
+             std::vector<std::pair<unsigned, unsigned>>
+             > res;
+    std::vector<std::string>& input_names = std::get<0>(res);
+    std::vector<std::string>& output_names = std::get<1>(res);
+    std::vector<unsigned>& latches = std::get<2>(res);
+    std::vector<bool>& init_latches = std::get<3>(res);
+    std::vector<unsigned>& outputs = std::get<4>(res);
+    std::vector<std::pair<unsigned, unsigned>>& gates = std::get<5>(res);
 
     unsigned max_index, nb_inputs, nb_latches, nb_outputs, nb_and;
 
@@ -106,13 +114,17 @@ namespace
     unsigned line_number = 0;
     std::unordered_set<std::string> names;
 
-    auto nextline = [&line, &line_number, &iss]() {
+    auto nextline = [&line, &line_number, &iss, &error_aig]
+        (const char* needed = nullptr) {
       line.clear();
       getline(iss, line);
       ++line_number;
+      if (needed && line.empty())
+        error_aig(std::string("Found empty line or EOF "
+                              "while reading ") + needed, line_number);
     };
 
-    nextline();
+    nextline("header");
     if (sscanf(line.c_str(), "aag %u %u %u %u %u", &max_index, &nb_inputs,
                &nb_latches, &nb_outputs, &nb_and) != 5)
       error_aig("invalid header line", line_number);
@@ -120,18 +132,18 @@ namespace
       error_aig("more variables than indicated by max var", line_number);
 
     latches.reserve(nb_latches);
+    init_latches.reserve(nb_latches);
     outputs.reserve(nb_outputs);
     gates.reserve(nb_and);
 
     for (unsigned i = 0; i < nb_inputs; ++i)
       {
-        nextline();
+        nextline("inputs");
         unsigned expected = 2 * (i + 1);
         unsigned num = 0;
         int end = 0;
         const char* buf = line.c_str();
-        if (!line.empty()
-            && (sscanf(buf, "%u %n", &num, &end) != 1 || buf[end]))
+        if (sscanf(buf, "%u %n", &num, &end) != 1 || buf[end])
           error_aig("invalid format for an input", line_number);
         if (num != expected)
           error_aig("expecting input number " + std::to_string(expected),
@@ -139,23 +151,26 @@ namespace
       }
     for (unsigned i = 0; i < nb_latches; ++i)
       {
-        nextline();
+        nextline("latches");
         unsigned expected = 2 * (1 + nb_inputs + i);
         unsigned latch_var = 0, next_state;
-        int end = 0;
+        unsigned latch_init = 0;
         const char* buf = line.c_str();
-        if (!line.empty()
-            && (sscanf(buf, "%u %u %n", &latch_var, &next_state, &end) != 2
-                || buf[end]))
+        if (int n = sscanf(buf, "%u %u %u", &latch_var,
+            &next_state, &latch_init); n < 2 || n > 3)
           error_aig("invalid format for a latch", line_number);
         if (latch_var != expected)
           error_aig("expecting latch number " + std::to_string(expected),
                     line_number);
+        if (latch_init > 1)
+          error_aig("latch init must be either "
+                    "false (0) or true (1)", line_number);
         latches.push_back(next_state);
+        init_latches.push_back(latch_init);
       }
     for (unsigned i = 0; i < nb_outputs; ++i)
       {
-        nextline();
+        nextline("outputs");
         if (line.empty())
           error_aig("expecting an output", line_number);
         unsigned num_out;
@@ -167,16 +182,14 @@ namespace
       }
     for (unsigned i = 0; i < nb_and; ++i)
       {
-        nextline();
+        nextline("AND-gates");
         unsigned and_gate = 0, lhs, rhs;
-        if (!line.empty())
-          {
-            const char* buf = line.c_str();
-            int end = 0;
-            if (sscanf(buf, "%u %u %u %n", &and_gate, &lhs, &rhs, &end) != 3
-                || buf[end])
-              error_aig("invalid format for an AND gate", line_number);
-          }
+        const char* buf = line.c_str();
+        int end = 0;
+        if (sscanf(buf, "%u %u %u %n", &and_gate, &lhs, &rhs, &end) != 3
+            || buf[end])
+          error_aig("invalid format for an AND gate", line_number);
+
         unsigned expected = 2 * (1 + nb_inputs + nb_latches + i);
         if (and_gate != expected)
           error_aig("expecting AND gate number " + std::to_string(expected),
@@ -191,6 +204,11 @@ namespace
     unsigned last_output_line = 0;
     while (iss && !comment_sec)
       {
+        if (line.empty()) // Skip empty lines
+          {
+            nextline();
+            continue;
+          }
         unsigned pos_var_name;
         char var_name[256];
         int end;
@@ -281,7 +299,7 @@ namespace
       {
         output_names = name_vector(nb_outputs, "o");
       }
-    return { input_names, output_names, latches, outputs, gates };
+    return res;
   }
 }
 
@@ -290,7 +308,8 @@ namespace spot
   aig::aig(const std::vector<std::string>& inputs,
            const std::vector<std::string>& outputs,
            unsigned num_latches,
-           bdd_dict_ptr dict)
+           bdd_dict_ptr dict,
+           std::optional<std::vector<bool>> init_latches)
            : num_inputs_(inputs.size()),
              num_outputs_(outputs.size()),
              num_latches_(num_latches),
@@ -298,6 +317,7 @@ namespace spot
              output_names_(outputs),
              max_var_((inputs.size() + num_latches) * 2),
              next_latches_(num_latches, -1u),
+             init_latches_(num_latches, false),
              outputs_(outputs.size(), -1u),
              dict_{dict}
   {
@@ -319,7 +339,7 @@ namespace spot
     for (unsigned i = 0; i < num_latches_; ++i)
       {
         bdd b = bdd_ithvar(l0_+i);
-        register_latch_(i, b);
+        register_latch_(i, b, init_latches ? (*init_latches)[i] : false);
         all_latches_ &= b;
       }
 
@@ -340,9 +360,10 @@ namespace spot
 
   /// \brief Constructing the circuit with generic names.
   aig::aig(unsigned num_inputs, unsigned num_outputs,
-           unsigned num_latches, bdd_dict_ptr dict)
+           unsigned num_latches, bdd_dict_ptr dict,
+           std::optional<std::vector<bool>> init_latches)
            : aig(name_vector(num_inputs, "in"),
-             name_vector(num_outputs, "out"), num_latches, dict)
+             name_vector(num_outputs, "out"), num_latches, dict, init_latches)
   {
   }
 
@@ -350,18 +371,37 @@ namespace spot
   // aig literal
   void aig::register_new_lit_(unsigned v, const bdd& b)
   {
-    assert(!var2bdd_.count(v) || var2bdd_.at(v) == b);
-    assert(!bdd2var_.count(b.id()) || bdd2var_.at(b.id()) == v);
-    var2bdd_[v] = b;
-    bdd2var_[b.id()] = v;
-    // Also store negation
-    // Do not use aig_not as tests will fail
-    var2bdd_[v ^ 1] = !b;
-    bdd2var_[(!b).id()] = v ^ 1;
+    bool insv2b = var2bdd_.try_emplace(v, b).second;
+    if (insv2b)
+      {
+        auto [itb2v, insb2v] = bdd2var_.try_emplace(b.id(), v);
+        if (SPOT_UNLIKELY(!insb2v && itb2v->second != v))
+          {
+            std::cerr << "Got v:" << v << " b: " << b << '\n'
+                      << "Inserted v but b was already registered as "
+                      << bdd2var_.at(b.id()) << '\n';
+            throw std::runtime_error("No bijection between gates and "
+                                     "boolean formula.");
+          }
+        // Also store negation
+        // Do not use aig_not as tests will fail
+        var2bdd_[v ^ 1] = !b;
+        bdd2var_[(!b).id()] = v ^ 1;
+      }
+    else if (auto it = bdd2var_.find(b.id());
+             it == bdd2var_.end() || it->second != v)
+      {
+        std::cerr << "Got v:" << v << " b: " << b << '\n'
+                  << "v was already present, but b was either missing "
+                     "or associated to anther variable.\n";
+        throw std::runtime_error("No bijection between gates and "
+                                 "boolean formula.");
+      }
   }
 
-  void aig::register_latch_(unsigned i, const bdd& b)
+  void aig::register_latch_(unsigned i, const bdd& b, bool initval)
   {
+    init_latches_[i] = initval;
     register_new_lit_(latch_var(i), b);
   }
 
@@ -436,7 +476,7 @@ namespace spot
           // Break the bdd into latches/inputs/gates
           push(bdd_existcomp(b, all_latches_)); // Only latches
           push(bdd_existcomp(b, all_ins_)); // Only inputs
-          push(bdd_exist(bdd_exist(b, all_ins_), all_latches_)); // Only gates
+          push(bdd_exist(bdd_exist(b, all_ins_), all_latches_)); //Only gates
           return; //Done
         }
       case 2:
@@ -1163,12 +1203,13 @@ namespace spot
                  bdd_dict_ptr dict)
   {
     //result
-    auto [in_names__, out_names__, next_latches__, outputs__, gates__] =
+    auto [in_names__, out_names__, next_latches__,
+          init_latches__, outputs__, gates__] =
         parse_aag_impl_(iss, filename);
 
     aig_ptr res_ptr =
         std::make_shared<aig>(in_names__, out_names__,
-                              next_latches__.size(), dict);
+                              next_latches__.size(), dict, init_latches__);
     // For some reason g++-7 thinks res_ptr could be null.
     SPOT_ASSUME(res_ptr);
     aig& circ = *res_ptr;
@@ -1193,8 +1234,18 @@ namespace spot
 #ifndef NDEBUG
     auto& bdd2var = circ.bdd2var_;
 #endif
+    auto in_cstr_ = std::unordered_set<unsigned>();
     auto get_gate_bdd = [&](unsigned g, auto self)->bdd
       {
+        // Make sure the gates form a DAG
+        if (auto it = in_cstr_.find(g); it != in_cstr_.end())
+          {
+            throw std::runtime_error("aig constructions: The gate "
+                                     + std::to_string(g) + " with variable "
+                                     + std::to_string(circ.gate_var(g))
+                                     + " is part of a cyclic definition.");
+          }
+        in_cstr_.insert(g);
         unsigned v = circ.gate_var(g);
         auto it = var2bdd.find(v);
         if (it != var2bdd.end())
@@ -1230,7 +1281,10 @@ namespace spot
     // Also it should be consistent
     const unsigned n_gates = res_ptr->num_gates();
     for (unsigned g = 0; g < n_gates; ++g)
-      get_gate_bdd(g, get_gate_bdd);
+      {
+        in_cstr_.clear(); // New gate construction starting
+        get_gate_bdd(g, get_gate_bdd);
+      }
     //Check that all outputs and next_latches exist
     auto check = [&var2bdd](unsigned v)
       {
@@ -1251,6 +1305,8 @@ namespace spot
 
     assert(num_latches_ < sizeof(unsigned)*CHAR_BIT);
 
+    // todo we need a second implem that deals with
+    // encodings using many latches ("one-hot-encoding")
     const unsigned n_max_states = 1 << num_latches_;
     aut->new_states(n_max_states);
 
@@ -1330,10 +1386,18 @@ namespace spot
       }
 
     std::deque<unsigned> todo;
-    todo.push_back(0);
     assert(n_max_states > 0);
     std::vector<bool> seen(n_max_states, false);
-    seen[0] = true;
+    // Take into account the init state of the latches
+    // Compute the init state number
+    {
+    unsigned init = 0;
+    for (unsigned i = 0; i < num_latches_; ++i)
+      init += init_latches_[i] << i;
+    todo.push_back(init);
+    aut->set_init_state(init);
+    seen[init] = true;
+    }
 
     std::unordered_map<unsigned long long, unsigned> splayer_map;
     //dst + cond -> state
@@ -1402,6 +1466,13 @@ namespace spot
     std::fill(state_.begin(), state_.end(), false);
     // Set "true"
     state_[1] = 1;
+    // Set the init val for the latches
+    for (unsigned i = 0; i < num_latches(); ++i)
+      {
+        unsigned lv = latch_var(i);
+        state_[lv] = init_latches_[i];
+        state_[aig_not(lv)] = !init_latches_[i];
+      }
   }
 
   void aig::circ_step(const std::vector<bool>& inputs)
@@ -2323,6 +2394,7 @@ namespace spot
     auto n_latches = circuit->num_latches();
     auto gates = circuit->gates();
 
+    os << std::noboolalpha;
     // Writing gates to formatted buffer speed-ups output
     // as it avoids "<<" calls
     // vars are unsigned -> 10 digits at most
@@ -2346,7 +2418,8 @@ namespace spot
       os << (1 + i) * 2 << '\n';
     for (unsigned i = 0; i < n_latches; ++i)
       os << (1 + n_inputs + i) * 2
-          << ' ' << circuit->next_latches()[i] << '\n';
+          << ' ' << circuit->next_latches()[i] << ' '
+          << circuit->init_latches()[i] << '\n';
     for (unsigned i = 0; i < n_outputs; ++i)
       os << circuit->outputs()[i] << '\n';
     for (unsigned i = 0; i < n_gates; ++i)
@@ -2364,6 +2437,7 @@ namespace spot
         os << 'o' << i << ' ' << circuit->output_names()[i] << '\n';
       os << 'o' << i << ' ' << circuit->output_names()[i];
     }
+    os << std::boolalpha;
     return os;
   }
 

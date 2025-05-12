@@ -32,6 +32,7 @@
 #include <memory>
 #include <algorithm> // std::none_of
 #include <sstream>
+#include <optional>
 
 
 namespace spot
@@ -67,6 +68,7 @@ namespace spot
     unsigned max_var_;
 
     std::vector<unsigned> next_latches_;
+    std::vector<bool> init_latches_;
     std::vector<unsigned> outputs_;
     std::vector<std::pair<unsigned, unsigned>> and_gates_;
     bdd_dict_ptr dict_;
@@ -98,17 +100,19 @@ namespace spot
                        std::vector<bdd>>;
 
     /// \brief Constructing an "empty" aig, knowing only about the
-    ///        necessary inputs, outputs and latches. A bdd_dict can
-    ///        be handed to the circuit in order to allow for verification
-    ///        against other automata after construction
+    ///        necessary inputs, outputs and latches (possibly initialized).
+    ///        A bdd_dict can be handed to the circuit in order to allow
+    ///        for verification against other automata after construction
     aig(const std::vector<std::string>& inputs,
         const std::vector<std::string>& outputs,
         unsigned num_latches,
-        bdd_dict_ptr dict = make_bdd_dict());
+        bdd_dict_ptr dict = make_bdd_dict(),
+        std::optional<std::vector<bool>> init_latches = {});
 
     /// \brief Constructing the circuit with generic names.
     aig(unsigned num_inputs, unsigned num_outputs,
-        unsigned num_latches, bdd_dict_ptr dict = make_bdd_dict());
+        unsigned num_latches, bdd_dict_ptr dict = make_bdd_dict(),
+        std::optional<std::vector<bool>> init_latches = {});
 
     ~aig()
     {
@@ -117,8 +121,11 @@ namespace spot
 
   protected:
     /// \brief Register a new literal in both maps
+    /// It is safe to call it multiple times as long as
+    /// you always use the same bdd with the same variabel
     void register_new_lit_(unsigned v, const bdd &b);
-    void register_latch_(unsigned i, const bdd& b);
+    /// \brief Register a new latch
+    void register_latch_(unsigned i, const bdd& b, bool initval = false);
     void register_input_(unsigned i, const bdd& b);
     /// \brief Remove a literal from both maps
     void unregister_lit_(unsigned v);
@@ -213,6 +220,11 @@ namespace spot
                                [](unsigned o){return o == -1u; }));
       return next_latches_;
     };
+    /// \brief Get the init value of the latches
+    const std::vector<bool>& init_latches() const
+    {
+      return init_latches_;
+    }
 
     /// \brief Get the total number of and gates
     unsigned num_gates() const
