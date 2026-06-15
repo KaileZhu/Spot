@@ -1,99 +1,171 @@
-# Spot Library
+# Spot — Python 使用指南
 
-Spot 是一个使用 C++17 编写的模型检查工具包，主要用于处理线性时序逻辑（LTL）和 $\omega$-自动机。它提供了一个用于检查时序逻辑公式和自动机的命令行工具，同时也支持 Python 接口。
+[Spot](https://spot.lre.epita.fr/) 是一个 LTL（线性时序逻辑）与 ω-自动机模型检测工具包，提供简洁的 Python 接口。
 
-本库支持多种模型检查操作，并提供多种功能来分析 LTL 到 $\omega$-自动机（TGBA）的转换。
+---
 
-## 安装与配置
-
-### 1. 安装要求
-
-- 必须安装 C++17 编译器和相关构建工具。
-- 需要安装 Python 以支持 Python 接口（可选）。
-
-### 2. 安装步骤
-
-#### 1. 获取源代码
-
-首先克隆仓库到本地：
+## 安装
 
 ```bash
-git clone https://gitlab.lre.epita.fr/spot/spot.git
-cd Spot
-````
-
-#### 2. 配置与构建
-
-配置和编译 Spot 库：
-
-```bash
-autoreconf -vfi
-./configure --prefix=~/.local --enable-python
-make -j$(nproc)
-make install
+pip install spot
 ```
 
-#### 3. 确认安装
+验证：
 
-你可以通过以下三种方式确认是否安装成功：
-
-##### A. 命令行工具 (CLI)
-
-Spot 提供了多个命令行工具，位于 `bin/` 目录（如果安装到 `~/.local/bin/`，则路径为 `~/.local/bin/ltl2tgba`）：
-
-```bash
-ltl2tgba -f "GFa & GFb"  # 生成对应的 TGBA 图
+```python
+import spot
+print(spot.version())
 ```
 
-##### B. Python 接口（推荐）
+---
 
-你可以使用 Python 来调用 Spot 库，以下是一个示例：
+## 快速入门
+
+### 解析 LTL 公式
 
 ```python
 import spot
 
-print(f"Spot version: {spot.version()}")  # 打印 Spot 版本
-
-formula = "GFa & GFb"  # 输入公式
-aut = spot.translate(formula)  # 转换公式为自动机
-print(aut.to_str("dot"))  # 打印自动机的 DOT 表示
+f = spot.formula("G(a -> Fb)")
+print(f)              # G(a -> Fb)
+print(f.kind())       # 公式类型，如 "G"
+print(f.to_str("utf8"))  # UTF-8 美化输出
+print(f.to_str("spin"))  # Spin 语法
 ```
 
-##### C. C++ 库开发
+### LTL 转自动机
 
-如果你想使用 C++ 接口开发自己的应用，以下是一个简单的例子：
+```python
+# 默认：TGBA（Transition-based Generalized Büchi Automaton）
+aut = spot.translate("GFa & GFb")
 
-```cpp
-#include <iostream>
-#include <spot/twoglos/translate.hh>
-
-int main() {
-    spot::automaton aut = spot::translate("GFa & GFb");
-    std::cout << "Automaton has " << aut.num_states() << " states." << std::endl;
-    return 0;
-}
+print(aut.num_states())    # 状态数
+print(aut.num_edges())     # 边数
+print(aut.to_str("hoa"))   # HOA 格式
 ```
 
-编译命令：
+### 转换选项
+
+```python
+# 确定性偏好
+det = spot.translate("GFa", "Deterministic")
+
+# Büchi 接受条件
+ba = spot.translate("GFa & GFb", "Buchi")
+
+# Parity 自动机
+parity = spot.translate("GFa & Fb", "parity max even")
+
+# 完全自动机
+complete = spot.translate("GFa", "Complete")
+
+# 优化等级：Low / Medium / High（默认）
+aut = spot.translate("GFa & GFb", "Small", "High")
+```
+
+### 可视化
+
+```python
+# 在 Jupyter 中显示
+spot.setup()
+aut = spot.translate("GFa & GFb")
+aut.show()
+
+# 并排显示多个
+spot.display_inline(aut1, aut2, aut3, per_row=3)
+
+# 输出 DOT 格式（配合 GraphViz 使用）
+print(aut.to_str("dot"))
+```
+
+保存为图片：
 
 ```bash
-g++ -std=c++17 test.cc -lspot -o test_app
+ltl2tgba "GFa & GFb" | dot -Tsvg > aut.svg
 ```
 
-### 3. 常见问题
+### 公式操作
 
-#### A. 安装时缺少工具
+```python
+f = spot.formula("G(a -> (b U c))")
 
-如果在配置或构建时缺少一些工具（如 `flex`、`bison`、`automake`），你可以通过以下命令进行安装：
+# 简化
+simp = spot.simplify(f)
 
-```bash
-sudo apt-get install flex bison automake libtool
+# 等价性检查
+print(spot.are_equivalent(f, simp))  # True
+
+# 判断公式特性
+print(f.is_syntactic_safety())
+print(f.is_syntactic_guarantee())
+
+# 语法树
+f.show_ast()  # Jupyter 中显示
 ```
 
-#### B. Python 环境问题
+### 自动机操作
 
-如果遇到 Python 环境问题，请确保正确设置 `PYTHONPATH` 环境变量：
+```python
+# 读取 HOA 文件
+aut = spot.automaton("file.hoa")
 
-```bash
-export PYTHONPATH=$PYTHONPATH:~/.local/lib/python3.X/site-packages
+# 简化
+aut2 = spot.postprocess(aut, "Small", "Buchi")
+
+# 空性检查
+print(aut.is_empty())
+
+# 接受条件简化
+aut3 = spot.simplify_acceptance(aut)
 ```
+
+### 随机生成
+
+```python
+# 随机 LTL 公式
+f = spot.randltl(method="random", n=1, length=10, ap=["a", "b", "c"])
+
+# 常见公式模式
+from subprocess import run
+run(["genltl", "--and-f=1..3"])
+```
+
+---
+
+## Jupyter 中使用
+
+```python
+import spot
+
+# 必须最先调用
+spot.setup()
+
+f = spot.formula("G(a U b)")
+f.show_ast()         # 语法树
+
+aut = spot.translate(f)
+aut.show()           # 自动机 SVG
+```
+
+---
+
+## 命令行工具（安装后可用）
+
+| 工具 | 功能 |
+|------|------|
+| `ltl2tgba` | LTL → 自动机 |
+| `ltlfilt` | 公式过滤 / 变换 |
+| `autfilt` | 自动机过滤 / 变换 |
+| `ltlcross` | 多工具交叉对比 |
+| `ltlsynt` | LTL 反应式综合 |
+| `genltl` | 生成常用公式模式 |
+| `randltl` | 随机 LTL 公式 |
+| `randaut` | 随机自动机 |
+
+---
+
+## 参考
+
+- 官网 & 教程：[https://spot.lre.epita.fr/](https://spot.lre.epita.fr/)
+- PyPI：[https://pypi.org/project/spot/](https://pypi.org/project/spot/)
+- 原始仓库：[https://gitlab.lre.epita.fr/spot/spot](https://gitlab.lre.epita.fr/spot/spot)
