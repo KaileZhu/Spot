@@ -1,25 +1,86 @@
-# Spot — Python 使用指南
+# Spot Library
 
-[Spot](https://spot.lre.epita.fr/) 是一个 LTL（线性时序逻辑）与 ω-自动机模型检测工具包，提供简洁的 Python 接口。
+Spot 是一个使用 C++17 编写的模型检查工具包，主要用于处理线性时序逻辑（LTL）和 ω-自动机。它提供了用于检查时序逻辑公式和自动机的命令行工具，同时也支持 Python 接口。
+
+本库支持多种模型检查操作，并提供多种功能来分析 LTL 到 ω-自动机（TGBA）的转换。
 
 ---
 
-## 安装
+## 安装与配置
+
+### 1. 安装要求
+
+- 必须安装 C++17 编译器和相关构建工具。
+- 需要安装 Python（3.8+）以支持 Python 接口。
+
+### 2. 安装步骤
+
+#### 获取源代码
 
 ```bash
-pip install spot
+git clone https://github.com/KaileZhu/Spot.git
+cd Spot
 ```
 
-验证：
+#### 配置与构建
+
+```bash
+autoreconf -vfi
+./configure --prefix=~/.local --enable-python
+make -j$(nproc)
+make install
+```
+
+#### 设置 Python 路径
+
+如果安装到 `~/.local`，Python 通常能自动找到。否则需设置 `PYTHONPATH`：
+
+```bash
+export PYTHONPATH=$PYTHONPATH:~/.local/lib/python3.X/site-packages
+```
+
+### 3. 确认安装
+
+#### A. 命令行工具 (CLI)
+
+```bash
+ltl2tgba -f "GFa & GFb"  # 生成对应的 TGBA 图
+```
+
+#### B. Python 接口（推荐）
 
 ```python
 import spot
-print(spot.version())
+
+print(f"Spot version: {spot.version()}")  # 打印 Spot 版本
+
+formula = "GFa & GFb"  # 输入公式
+aut = spot.translate(formula)  # 转换公式为自动机
+print(aut.to_str("dot"))  # 打印自动机的 DOT 表示
+```
+
+#### C. C++ 库开发
+
+```cpp
+#include <iostream>
+#include <spot/twaalgos/translate.hh>
+
+int main() {
+    spot::twa_graph_ptr aut = spot::translate("GFa & GFb");
+    std::cout << "Automaton has " << aut->num_states() << " states." << std::endl;
+    return 0;
+}
+```
+
+编译命令：
+
+```bash
+g++ -std=c++17 test.cc -lspot -o test_app
 ```
 
 ---
 
-## 快速入门
+## Python 使用示例
 
 ### 解析 LTL 公式
 
@@ -27,145 +88,96 @@ print(spot.version())
 import spot
 
 f = spot.formula("G(a -> Fb)")
-print(f)              # G(a -> Fb)
-print(f.kind())       # 公式类型，如 "G"
-print(f.to_str("utf8"))  # UTF-8 美化输出
-print(f.to_str("spin"))  # Spin 语法
+print(f)                # G(a -> Fb)
+print(f.to_str("spin")) # Spin 语法
+print(f.to_str("utf8")) # UTF-8 美化输出
 ```
 
 ### LTL 转自动机
 
 ```python
-# 默认：TGBA（Transition-based Generalized Büchi Automaton）
+# 默认 TGBA
 aut = spot.translate("GFa & GFb")
+print(aut.num_states())
+print(aut.to_str("hoa"))
 
-print(aut.num_states())    # 状态数
-print(aut.num_edges())     # 边数
-print(aut.to_str("hoa"))   # HOA 格式
-```
-
-### 转换选项
-
-```python
-# 确定性偏好
-det = spot.translate("GFa", "Deterministic")
-
-# Büchi 接受条件
-ba = spot.translate("GFa & GFb", "Buchi")
-
-# Parity 自动机
-parity = spot.translate("GFa & Fb", "parity max even")
-
-# 完全自动机
-complete = spot.translate("GFa", "Complete")
-
-# 优化等级：Low / Medium / High（默认）
-aut = spot.translate("GFa & GFb", "Small", "High")
-```
-
-### 可视化
-
-```python
-# 在 Jupyter 中显示
-spot.setup()
-aut = spot.translate("GFa & GFb")
-aut.show()
-
-# 并排显示多个
-spot.display_inline(aut1, aut2, aut3, per_row=3)
-
-# 输出 DOT 格式（配合 GraphViz 使用）
-print(aut.to_str("dot"))
-```
-
-保存为图片：
-
-```bash
-ltl2tgba "GFa & GFb" | dot -Tsvg > aut.svg
+# 不同接受条件
+ba   = spot.translate("GFa & GFb", "Buchi")
+par  = spot.translate("GFa & Fb", "parity max even")
+comp = spot.translate("GFa", "Complete")
+det  = spot.translate("GFa", "Deterministic")
 ```
 
 ### 公式操作
 
 ```python
 f = spot.formula("G(a -> (b U c))")
-
-# 简化
 simp = spot.simplify(f)
-
-# 等价性检查
 print(spot.are_equivalent(f, simp))  # True
-
-# 判断公式特性
-print(f.is_syntactic_safety())
-print(f.is_syntactic_guarantee())
-
-# 语法树
-f.show_ast()  # Jupyter 中显示
 ```
 
 ### 自动机操作
 
 ```python
-# 读取 HOA 文件
-aut = spot.automaton("file.hoa")
-
-# 简化
-aut2 = spot.postprocess(aut, "Small", "Buchi")
-
-# 空性检查
-print(aut.is_empty())
-
-# 接受条件简化
-aut3 = spot.simplify_acceptance(aut)
+aut = spot.automaton("file.hoa")    # 从文件读取
+aut2 = spot.simplify_acceptance(aut) # 简化
+print(aut.is_empty())                # 空性检查
 ```
 
-### 随机生成
+### 可视化
 
 ```python
-# 随机 LTL 公式
-f = spot.randltl(method="random", n=1, length=10, ap=["a", "b", "c"])
-
-# 常见公式模式
-from subprocess import run
-run(["genltl", "--and-f=1..3"])
-```
-
----
-
-## Jupyter 中使用
-
-```python
-import spot
-
-# 必须最先调用
+# Jupyter 中显示
 spot.setup()
+aut = spot.translate("GFa & GFb")
+aut.show()
 
-f = spot.formula("G(a U b)")
-f.show_ast()         # 语法树
-
-aut = spot.translate(f)
-aut.show()           # 自动机 SVG
+# 输出 DOT（配合 GraphViz）
+print(aut.to_str("dot"))
 ```
 
 ---
 
-## 命令行工具（安装后可用）
+## 命令行工具
 
 | 工具 | 功能 |
 |------|------|
-| `ltl2tgba` | LTL → 自动机 |
-| `ltlfilt` | 公式过滤 / 变换 |
+| `ltl2tgba` | LTL 公式 → 自动机 |
+| `ltlfilt` | LTL 公式过滤 / 变换 |
 | `autfilt` | 自动机过滤 / 变换 |
-| `ltlcross` | 多工具交叉对比 |
+| `ltlcross` | LTL→自动机转换工具交叉对比 |
+| `ltldo` | 调用外部 LTL 工具 |
 | `ltlsynt` | LTL 反应式综合 |
-| `genltl` | 生成常用公式模式 |
-| `randltl` | 随机 LTL 公式 |
-| `randaut` | 随机自动机 |
+| `genltl` | 生成常见 LTL 公式模式 |
+| `randltl` | 生成随机 LTL 公式 |
+| `randaut` | 生成随机自动机 |
 
 ---
 
-## 参考
+## 常见问题
 
-- 官网 & 教程：[https://spot.lre.epita.fr/](https://spot.lre.epita.fr/)
-- PyPI：[https://pypi.org/project/spot/](https://pypi.org/project/spot/)
+### 安装时缺少工具
+
+```bash
+sudo apt-get install flex bison automake libtool
+```
+
+### Python 环境问题
+
+确保正确设置 `PYTHONPATH`：
+
+```bash
+export PYTHONPATH=$PYTHONPATH:~/.local/lib/python3.X/site-packages
+```
+
+---
+
+## 参考链接
+
+- 官网：[https://spot.lre.epita.fr/](https://spot.lre.epita.fr/)
+- 在线教程：[https://spot.lre.epita.fr/tut.html](https://spot.lre.epita.fr/tut.html)
 - 原始仓库：[https://gitlab.lre.epita.fr/spot/spot](https://gitlab.lre.epita.fr/spot/spot)
+
+## 许可证
+
+GNU General Public License v3.0 or later. 详见 [COPYING](COPYING)。
